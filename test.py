@@ -65,10 +65,14 @@ class Checker(JackClient):
 				logging.error('Invalid MIDI message len: %d', len(data))
 
 
-def main():
+if __name__ == "__main__":
 	global finish_event
 	finish_event = threading.Event()
-	midi_source = MidiSource()
+	try:
+		midi_source = MidiSource()
+	except JackError:
+		print('Could not connect to JACK server. Is it running?')
+		sys.exit(1)
 	splitter = MidiSplitter('msplt-splitter')
 	midi_source.output_port.connect(splitter.input_port)
 	checkers = { port_number:Checker(port_number) for port_number in range(16) }
@@ -85,10 +89,7 @@ def main():
 		finish_event.wait()
 	except KeyboardInterrupt:
 		pass
-
-
-if __name__ == "__main__":
-	sys.exit(main())
+	sys.exit(0)
 
 
 #  end jack_midi_split/test.py
