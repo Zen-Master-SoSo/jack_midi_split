@@ -1,0 +1,78 @@
+#  jack_midi_split/__init__.py
+#
+#  Copyright 2025 liyang <liyang@veronica>
+#
+"""
+Provides a jack client which can be instructed to split key events between
+multiple output ports.
+"""
+import struct, logging
+from jack import Client as JackClient, JackError
+
+NOTE_ON_MASK = 0xE0
+NOTE_ON_STAT = 0x80
+
+class MidiSplitter(JackClient):
+
+	def __init__(self, client_name = 'jack-midi-splitter'):
+		super().__init__(client_name, no_start_server = True)
+		self.set_process_callback(self.__process_callback)
+		self.set_shutdown_callback(self.__shutdown_callback)
+		self.input_port = self.midi_inports.register('input')
+		self.output_ports = { k:self.midi_outports.register(f'output-{k:02d}') for k in range(16) }
+		self.activate()
+		self.clear_all_assignements()
+
+	def clear_all_assignements(self):
+		self.note_assignments = { note_number:0x00 for note_number in range(128) }
+
+	def assign_note(self, note_number, port_number):
+		self.note_assignments[note_number] |= (2  ** port_number)
+
+	def clear_note_assignment(self, port_number):
+		self.note_assignments[note_number] ^= (2  ** port_number)
+
+	def assign_all_notes(self, port_number):
+		for note_number in range(128):
+			self.note_assignments[note_number] |= (2  ** port_number)
+
+	def clear_port_assignments(self, port_number):
+		for note_number in range(128):
+			self.note_assignments[note_number] ^= (2  ** port_number)
+
+	def __process_callback(self, frames):
+		for port in self.output_ports.values():
+			port.clear_buffer()
+		for offset, data in self.input_port.incoming_midi_events():
+			if len(data) == 3:
+				status, val_1, val_2 = struct.unpack('3B', data)
+				if status & NOTE_ON_MASK == NOTE_ON_STAT:
+					bits = self.note_assignments[val_1]
+					for port_number in range(16):
+						if (bits >> port_number) & 1:
+							self.output_ports[port_number].write_midi_event(offset, data)
+				else:
+					self.__write_all_ports(offset, data)
+			else:
+				self.__write_all_ports(offset, data)
+
+	def __write_all_ports(self, offset, data):
+		for port in self.output_ports.values():
+			port.write_midi_event(offset, data)
+
+	def __shutdown_callback(self, status, reason):
+		self.close()
+
+	def __enter__(self):
+		return self
+
+	def __exit__(self, exc_type, exc_value, traceback):
+		self.close()
+
+	def close(self):
+		self.deactivate()
+		del self.note_assignments
+		super().close()
+
+
+#  end jack_midi_split/__init__.py
