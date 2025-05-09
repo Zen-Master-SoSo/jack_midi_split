@@ -11,6 +11,8 @@ from jack import Client as JackClient, JackError
 
 NOTE_ON_MASK = 0xE0
 NOTE_ON_STAT = 0x80
+ALL_NOTES_OFF_MSG = bytearray.fromhex('B07B')
+
 
 class MidiSplitter(JackClient):
 
@@ -21,6 +23,8 @@ class MidiSplitter(JackClient):
 		self.input_port = self.midi_inports.register('input')
 		self.output_ports = { k:self.midi_outports.register(f'output-{k:02d}') for k in range(16) }
 		self.activate()
+		self.bypassed = False
+		self.all_off_messages = [ bytearray([ cc, 0x7B ]) for cc in range(0xB0, 0xC0) ]
 		self.clear_all_assignements()
 
 	def clear_all_assignements(self):
@@ -29,7 +33,7 @@ class MidiSplitter(JackClient):
 	def assign_note(self, note_number, port_number):
 		self.note_assignments[note_number] |= (2  ** port_number)
 
-	def clear_note_assignment(self, port_number):
+	def clear_note_assignment(self, note_number, port_number):
 		self.note_assignments[note_number] ^= (2  ** port_number)
 
 	def assign_all_notes(self, port_number):
@@ -43,18 +47,23 @@ class MidiSplitter(JackClient):
 	def __process_callback(self, frames):
 		for port in self.output_ports.values():
 			port.clear_buffer()
-		for offset, data in self.input_port.incoming_midi_events():
-			if len(data) == 3:
-				status, val_1, val_2 = struct.unpack('3B', data)
-				if status & NOTE_ON_MASK == NOTE_ON_STAT:
-					bits = self.note_assignments[val_1]
-					for port_number in range(16):
-						if (bits >> port_number) & 1:
-							self.output_ports[port_number].write_midi_event(offset, data)
-				else:
-					self.__write_all_ports(offset, data)
+		if self.bypassed:
+			for port in self.output_ports.values():
+				for msg in self.all_off_messages:
+					port.write_midi_event(0, msg)
 			else:
-				self.__write_all_ports(offset, data)
+				for offset, data in self.input_port.incoming_midi_events():
+					if len(data) == 3:
+						status, val_1, val_2 = struct.unpack('3B', data)
+						if status & NOTE_ON_MASK == NOTE_ON_STAT:
+							bits = self.note_assignments[val_1]
+							for port_number in range(16):
+								if (bits >> port_number) & 1:
+									self.output_ports[port_number].write_midi_event(offset, data)
+						else:
+							self.__write_all_ports(offset, data)
+					else:
+						self.__write_all_ports(offset, data)
 
 	def __write_all_ports(self, offset, data):
 		for port in self.output_ports.values():
