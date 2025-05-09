@@ -18,6 +18,7 @@ class MidiSplitter(JackClient):
 
 	def __init__(self, client_name = 'jack-midi-splitter'):
 		super().__init__(client_name, no_start_server = True)
+		self.__real_process_callback = self.__normal_process_callback
 		self.set_process_callback(self.__process_callback)
 		self.set_shutdown_callback(self.__shutdown_callback)
 		self.input_port = self.midi_inports.register('input')
@@ -45,25 +46,37 @@ class MidiSplitter(JackClient):
 			self.note_assignments[note_number] ^= (2  ** port_number)
 
 	def __process_callback(self, frames):
-		for port in self.output_ports.values():
-			port.clear_buffer()
+		self.__real_process_callback(frames)
+
+	def __normal_process_callback(self, frames):
+		self.__clear_output_buffers()
 		if self.bypassed:
 			for port in self.output_ports.values():
 				for msg in self.all_off_messages:
 					port.write_midi_event(0, msg)
-			else:
-				for offset, data in self.input_port.incoming_midi_events():
-					if len(data) == 3:
-						status, val_1, val_2 = struct.unpack('3B', data)
-						if status & NOTE_ON_MASK == NOTE_ON_STAT:
-							bits = self.note_assignments[val_1]
-							for port_number in range(16):
-								if (bits >> port_number) & 1:
-									self.output_ports[port_number].write_midi_event(offset, data)
-						else:
-							self.__write_all_ports(offset, data)
+			self.__real_process_callback = self.__bypassed_process_callback
+		else:
+			for offset, data in self.input_port.incoming_midi_events():
+				if len(data) == 3:
+					status, val_1, val_2 = struct.unpack('3B', data)
+					if status & NOTE_ON_MASK == NOTE_ON_STAT:
+						bits = self.note_assignments[val_1]
+						for port_number in range(16):
+							if (bits >> port_number) & 1:
+								self.output_ports[port_number].write_midi_event(offset, data)
 					else:
 						self.__write_all_ports(offset, data)
+				else:
+					self.__write_all_ports(offset, data)
+
+	def __bypassed_process_callback(self, frames):
+		self.__clear_output_buffers()
+		if not self.bypassed:
+			self.__real_process_callback = self.__normal_process_callback
+
+	def __clear_output_buffers(self):
+		for port in self.output_ports.values():
+			port.clear_buffer()
 
 	def __write_all_ports(self, offset, data):
 		for port in self.output_ports.values():
