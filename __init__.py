@@ -32,18 +32,20 @@ class MidiSplitter(JackClient):
 		self.note_assignments = { note_number:0x00 for note_number in range(128) }
 
 	def assign_note(self, note_number, port_number):
-		self.note_assignments[note_number] |= (2  ** port_number)
+		self.note_assignments[note_number] |= (2 ** port_number)
 
 	def clear_note_assignment(self, note_number, port_number):
-		self.note_assignments[note_number] ^= (2  ** port_number)
+		self.note_assignments[note_number] ^= (2 ** port_number)
 
 	def assign_all_notes(self, port_number):
+		mask = 2 ** port_number
 		for note_number in range(128):
-			self.note_assignments[note_number] |= (2  ** port_number)
+			self.note_assignments[note_number] |= mask
 
 	def clear_port_assignments(self, port_number):
+		mask = 2 ** port_number
 		for note_number in range(128):
-			self.note_assignments[note_number] ^= (2  ** port_number)
+			self.note_assignments[note_number] ^= mask
 
 	def __process_callback(self, frames):
 		self.__real_process_callback(frames)
