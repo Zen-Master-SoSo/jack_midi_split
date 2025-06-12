@@ -22,11 +22,13 @@ class MidiSplitter(JackClient):
 		self.set_process_callback(self.__process_callback)
 		self.set_shutdown_callback(self.__shutdown_callback)
 		self.input_port = self.midi_inports.register('input')
-		self.output_ports = { k:self.midi_outports.register(f'output-{k:02d}') for k in range(16) }
-		self.activate()
-		self.bypassed = False
+		self.output_ports = {
+			port_number:self.midi_outports.register(f'output-{port_number:02d}') \
+			for port_number in range(16) }
 		self.all_off_messages = [ bytearray([ cc, 0x7B ]) for cc in range(0xB0, 0xC0) ]
 		self.clear_all_assignements()
+		self.bypassed = False
+		self.activate()
 
 	def clear_all_assignements(self):
 		self.note_assignments = { note_number:0x00 for note_number in range(128) }
@@ -95,7 +97,6 @@ class MidiSplitter(JackClient):
 
 	def close(self):
 		self.deactivate()
-		del self.note_assignments
 		super().close()
 
 
