@@ -24,7 +24,7 @@ between multiple output ports.
 import struct, logging
 from jack import Client as JackClient, JackError
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"
 
 NOTE_ON_MASK = 0xE0
 NOTE_ON_STAT = 0x80
